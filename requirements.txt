@@ -1,0 +1,17 @@
+# OCR Principal - PaddleOCR (não usa Tesseract)
+# NOTA: PaddlePaddle requer Python <= 3.11
+# Se você tem Python 3.12+, tente instalar manualmente ou use o fallback
+paddleocr>=2.7.0
+# paddlepaddle>=2.5.0  # Descomente se tiver Python <= 3.11
+
+# Processamento de PDF e Imagens
+PyMuPDF>=1.23.0  # Para converter PDF em imagens e reconstruir PDF
+Pillow>=10.0.0  # Para manipulação de imagens
+
+# Monitoramento de pastas
+watchdog>=3.0.0
+
+# Fallback OCR (recomendado se PaddlePaddle não funcionar)
+# OCRmyPDF usa Tesseract, mas funciona com Python 3.14
+ocrmypdf>=15.0.0
+
