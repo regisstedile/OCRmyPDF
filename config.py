@@ -8,9 +8,26 @@ from pathlib import Path
 BASE_DIR = Path(__file__).parent.resolve()
 
 # Configuração de pastas
+# Suporte para múltiplas pastas de input/output
+# Formato: lista de dicionários com 'input' e 'output'
+INPUT_OUTPUT_PAIRS = [
+    {
+        'input': BASE_DIR / 'input',
+        'output': BASE_DIR / 'output',
+    },
+    {
+        'input': BASE_DIR / 'input2',
+        'output': BASE_DIR / 'output2',
+    },
+    # Adicione mais pastas aqui:
+    # {
+    #     'input': Path('C:/Outra/Pasta/Input'),
+    #     'output': Path('C:/Outra/Pasta/Output'),
+    # },
+]
+
+# Pastas compartilhadas (para todos os inputs)
 FOLDERS = {
-    'input': BASE_DIR / 'input',
-    'output': BASE_DIR / 'output',
     'processed': BASE_DIR / 'processed',
     'failed': BASE_DIR / 'failed',
     'logs': BASE_DIR / 'logs',
@@ -20,11 +37,16 @@ FOLDERS = {
 for folder_path in FOLDERS.values():
     folder_path.mkdir(parents=True, exist_ok=True)
 
+# Criar pastas de input/output
+for pair in INPUT_OUTPUT_PAIRS:
+    pair['input'].mkdir(parents=True, exist_ok=True)
+    pair['output'].mkdir(parents=True, exist_ok=True)
+
 # Configurações de OCR
 OCR_CONFIG = {
-    # Motor principal: PaddleOCR (não usa Tesseract)
-    'use_paddleocr': True,
-    'paddleocr_lang': 'portuguese',  # Idioma para PaddleOCR (portuguese, english, etc)
+    'use_paddleocr': False,  # Alterado para False para priorizar OCRmyPDF
+    'paddleocr_lang': 'en',  # Idioma para PaddleOCR (en=english, ch=chinese, etc)
+    # Nota: 'portuguese' pode não estar disponível, use 'en' para inglês
     'paddleocr_use_angle_cls': True,  # Usar detecção de ângulo
     
     # Conversão PDF → Imagens

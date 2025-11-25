@@ -6,7 +6,7 @@ from pathlib import Path
 from watchdog.observers import Observer
 from watchdog.events import FileSystemEventHandler, FileSystemEvent
 from logger import setup_logger
-from config import FOLDERS, WATCHER_CONFIG
+from config import FOLDERS, WATCHER_CONFIG, INPUT_OUTPUT_PAIRS
 from ocr_processor import OCRProcessor
 
 logger = setup_logger('ocr_watcher')
@@ -15,9 +15,11 @@ logger = setup_logger('ocr_watcher')
 class PDFHandler(FileSystemEventHandler):
     """Handler para eventos de arquivos PDF."""
     
-    def __init__(self, processor: OCRProcessor):
+    def __init__(self, processor: OCRProcessor, input_folder: Path, output_folder: Path):
         super().__init__()
         self.processor = processor
+        self.input_folder = input_folder
+        self.output_folder = output_folder
         self.processed_files = set()  # Evitar processamento duplicado
         self.config = WATCHER_CONFIG
         
@@ -89,8 +91,8 @@ class PDFHandler(FileSystemEventHandler):
         
         file_path = Path(event.src_path)
         
-        # Verificar se está na pasta correta
-        if file_path.parent != FOLDERS['input']:
+        # Verificar se está na pasta de input que este handler monitora
+        if file_path.parent != self.input_folder:
             return
         
         logger.info(f"Evento detectado: {file_path.name}")
@@ -111,7 +113,7 @@ class PDFHandler(FileSystemEventHandler):
         file_name = file_path.name
         
         # Verificar se já existe em output (já processado)
-        output_file = FOLDERS['output'] / f"{file_path.stem}_ocr{file_path.suffix}"
+        output_file = self.output_folder / f"{file_path.stem}_ocr{file_path.suffix}"
         if output_file.exists():
             # Verificar data de modificação - se output é mais antigo que input, reprocessar
             try:
@@ -143,9 +145,9 @@ class PDFHandler(FileSystemEventHandler):
         # Marcar como processado antes de iniciar
         self.processed_files.add(file_id)
         
-        # Processar arquivo
+        # Processar arquivo com output específico
         try:
-            success = self.processor.process_file(file_path)
+            success = self.processor.process_file(file_path, self.output_folder)
             if success:
                 logger.info(f"✓ Processamento concluído com sucesso: {file_name}")
             else:
@@ -162,7 +164,7 @@ class PDFHandler(FileSystemEventHandler):
         
         # Tratar como novo arquivo
         dest_path = Path(event.dest_path)
-        if dest_path.parent == FOLDERS['input']:
+        if dest_path.parent == self.input_folder:
             self.on_created(event)
 
 
@@ -175,56 +177,67 @@ class OCRWatcher:
         self.config = WATCHER_CONFIG
         
     def start(self):
-        """Inicia o monitoramento."""
-        input_folder = FOLDERS['input']
-        
-        if not input_folder.exists():
-            logger.error(f"Pasta de entrada não existe: {input_folder}")
+        """Inicia o monitoramento de múltiplas pastas."""
+        if not INPUT_OUTPUT_PAIRS:
+            logger.error("Nenhuma pasta de input/output configurada!")
             return
         
-        logger.info(f"Iniciando monitoramento da pasta: {input_folder}")
-        logger.info(f"Pasta de saída: {FOLDERS['output']}")
+        logger.info(f"Configuradas {len(INPUT_OUTPUT_PAIRS)} pasta(s) de input/output")
         logger.info(f"Pasta de processados: {FOLDERS['processed']}")
+        logger.info(f"Pasta de falhas: {FOLDERS['failed']}")
         
-        # Processar arquivos que já estão na pasta
-        logger.info("Processando arquivos existentes na pasta...")
-        existing_files = list(input_folder.glob('*.pdf'))
-        if existing_files:
-            logger.info(f"Encontrados {len(existing_files)} arquivo(s) para processar")
-            for file_path in existing_files:
-                try:
-                    # Verificar se arquivo não está em output (já processado)
-                    output_file = FOLDERS['output'] / f"{file_path.stem}_ocr{file_path.suffix}"
-                    if output_file.exists():
-                        logger.info(f"Arquivo já processado (ignorado): {file_path.name}")
-                        # Mover para processed se ainda estiver em input
-                        try:
-                            processed_file = FOLDERS['processed'] / file_path.name
-                            if not processed_file.exists():
-                                file_path.rename(processed_file)
-                                logger.debug(f"Arquivo movido para processed: {file_path.name}")
-                        except:
-                            pass
-                        continue
-                    
-                    logger.info(f"Processando arquivo existente: {file_path.name}")
-                    self.processor.process_file(file_path)
-                except Exception as e:
-                    logger.error(f"Erro ao processar {file_path.name}: {e}")
-        else:
-            logger.info("Nenhum arquivo encontrado na pasta")
-        
-        logger.info("Aguardando novos arquivos PDF...")
-        
-        # Criar handler e observer
-        event_handler = PDFHandler(self.processor)
         self.observer = Observer()
         
-        self.observer.schedule(
-            event_handler,
-            str(input_folder),
-            recursive=self.config['watch_recursive']
-        )
+        # Processar cada par de input/output
+        for idx, pair in enumerate(INPUT_OUTPUT_PAIRS, 1):
+            input_folder = Path(pair['input'])
+            output_folder = Path(pair['output'])
+            
+            if not input_folder.exists():
+                logger.warning(f"Pasta de entrada {idx} não existe: {input_folder}")
+                continue
+            
+            logger.info(f"[{idx}/{len(INPUT_OUTPUT_PAIRS)}] Input: {input_folder}")
+            logger.info(f"[{idx}/{len(INPUT_OUTPUT_PAIRS)}] Output: {output_folder}")
+            
+            # Processar arquivos que já estão na pasta
+            logger.info(f"Processando arquivos existentes em: {input_folder}")
+            existing_files = list(input_folder.glob('*.pdf'))
+            if existing_files:
+                logger.info(f"Encontrados {len(existing_files)} arquivo(s) para processar")
+                for file_path in existing_files:
+                    try:
+                        # Verificar se arquivo não está em output (já processado)
+                        output_file = output_folder / f"{file_path.stem}_ocr{file_path.suffix}"
+                        if output_file.exists():
+                            logger.info(f"Arquivo já processado (ignorado): {file_path.name}")
+                            # Mover para processed se ainda estiver em input
+                            try:
+                                processed_file = FOLDERS['processed'] / file_path.name
+                                if not processed_file.exists():
+                                    file_path.rename(processed_file)
+                                    logger.debug(f"Arquivo movido para processed: {file_path.name}")
+                            except:
+                                pass
+                            continue
+                        
+                        logger.info(f"Processando arquivo existente: {file_path.name}")
+                        # Processar com output específico
+                        self.processor.process_file(file_path, output_folder)
+                    except Exception as e:
+                        logger.error(f"Erro ao processar {file_path.name}: {e}")
+            else:
+                logger.info("Nenhum arquivo encontrado na pasta")
+            
+            # Criar handler e observer para esta pasta
+            event_handler = PDFHandler(self.processor, input_folder, output_folder)
+            self.observer.schedule(
+                event_handler,
+                str(input_folder),
+                recursive=self.config['watch_recursive']
+            )
+        
+        logger.info("Aguardando novos arquivos PDF...")
         
         # Iniciar observer
         self.observer.start()

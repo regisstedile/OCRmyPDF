@@ -37,7 +37,7 @@ class OCRFallback:
             
             output_path.parent.mkdir(parents=True, exist_ok=True)
             
-            # Tentar usar API Python primeiro
+            # Tentar usar API Python primeiro (mas pode falhar por políticas de segurança)
             try:
                 import ocrmypdf
                 
@@ -65,9 +65,13 @@ class OCRFallback:
                 logger.info(f"✓ Processado com sucesso: {output_path.name}")
                 return True
                 
-            except ImportError:
-                # Se API não disponível, usar subprocess
-                logger.debug("API Python não disponível, usando subprocess")
+            except (ImportError, OSError) as e:
+                # ImportError ou DLL load failed (políticas de segurança)
+                error_msg = str(e).lower()
+                if 'dll' in error_msg or 'política' in error_msg or 'policy' in error_msg:
+                    logger.info("API bloqueada por política de segurança, usando subprocess")
+                else:
+                    logger.debug(f"API Python não disponível ({e}), usando subprocess")
                 return self._process_with_subprocess(input_path, output_path)
             except AttributeError as e:
                 # API mudou ou parâmetro não suportado, usar subprocess
@@ -75,7 +79,11 @@ class OCRFallback:
                 return self._process_with_subprocess(input_path, output_path)
             except Exception as e:
                 # Outro erro, tentar subprocess
-                logger.debug(f"Erro na API ({e}), tentando subprocess")
+                error_msg = str(e).lower()
+                if 'dll' in error_msg or 'política' in error_msg or 'policy' in error_msg:
+                    logger.info("Erro de DLL/política detectado, usando subprocess")
+                else:
+                    logger.debug(f"Erro na API ({e}), tentando subprocess")
                 return self._process_with_subprocess(input_path, output_path)
                 
         except Exception as e:
@@ -94,9 +102,11 @@ class OCRFallback:
     ) -> bool:
         """Processa usando subprocess (fallback)."""
         # Tentar diferentes formas de chamar ocrmypdf
+        # Priorizar py -3.11 se disponível (mesmo Python usado pelo watchdog)
         commands_to_try = [
-            ['ocrmypdf'],  # Comando direto
-            [sys.executable, '-m', 'ocrmypdf'],  # Via Python
+            ['py', '-3.11', '-m', 'ocrmypdf'],  # Via py launcher com Python 3.11
+            [sys.executable, '-m', 'ocrmypdf'],  # Via Python atual
+            ['ocrmypdf'],  # Comando direto (se estiver no PATH)
         ]
         
         for cmd_base in commands_to_try:
